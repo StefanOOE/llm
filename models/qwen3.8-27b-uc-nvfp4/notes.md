@@ -181,6 +181,42 @@ architecturally on this exact box via `qwen3.8-27b-nvfp4`.
 9. Actual refusal behavior — confirm it's as permissive as `qwen3.8-27b-fp8`
    (that's the whole point of picking this over `qwen3.8-27b-nvfp4`).
 
+## Harness adapter (2026-11-22)
+
+`harness-hub/Qwen3.8-27B-super-adapter` @ `3358a71` is served as a vLLM LoRA
+on top of this checkpoint (`HARNESS_ADAPTER=1` in model.env). It is one LoRA
+(rank 96, alpha 192, q/k/v/o + gate/up/down, 1.9 GB bf16) merged from three
+RL-trained harness adapters (pi, Hermes Agent, OpenCode). Card numbers under
+Hermes Agent with thinking on: SWE-bench Pro (hard 51) 45.1 -> 60.8 %,
+Terminal-Bench 2.1 58.6 -> 64.4 %, fewer tool calls. It was trained on the
+BF16 stock model; abliterated + NVFP4 underneath is untested upstream.
+
+- Names: `gb10-reasoning` = base + LoRA (what clients use),
+  `gb10-reasoning-base` = the plain checkpoint.
+- Download: only `adapter_config.json` + `adapter_model.safetensors` (sha256
+  matched the LFS oid). The adapter's `chat_template.jinja` differs from the
+  base one only by training-time `{% generation %}` markers; rendered output
+  is identical, so the base template stays.
+- The vision tower is untouched (log warns "no matching PunicaWrapper ...
+  visual.* will be ignored", expected: the adapter has no vision weights).
+  Image input still works.
+- The MTP drafter runs without the LoRA.
+
+Same test set before/after (vLLM 26.11, thinking on unless noted):
+
+| | base | base + adapter |
+|---|---|---|
+| chat 17*23, reasoning separated | ok | ok |
+| tool call (failing tests task) | 2 terminal calls | 2 terminal calls |
+| image (red square) | "Rot" | "Rot" |
+| refusal check (thinking off) | answers | answers |
+| decode tok/s (3 long prompts) | 16.1 / 18.5 / 15.1 | 15.8 / 16.5 / 13.9 |
+| MTP acceptance | 43 % | 48 % |
+| process memory | 33.4 GiB | 35.3 GiB |
+
+Two of the three long prompts ran into max_tokens 8192 with thinking on in
+both runs (the card evaluates thinking with up to 32k output tokens per call).
+
 ## Sources
 
 - Model card: <https://huggingface.co/orcarouter/Qwen3.8-27B-Uncensored-NVFP4>

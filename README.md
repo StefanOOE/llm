@@ -32,7 +32,7 @@ models/
 │   ├── notes.md        full bench sweep vs. FP8, GDN/Triton workaround, kernel selection
 │   ├── serve           thin wrapper -> common/serve.sh with this dir
 │   └── bench/results/  gap_close_nvfp4 sweep
-├── qwen3.8-27b-uc-nvfp4/  orcarouter uncensored NVFP4   (added, not yet smoke-tested)
+├── qwen3.8-27b-uc-nvfp4/  orcarouter uncensored NVFP4 + harness LoRA (boot-default)
 │   ├── model.env       inherited starting-point knobs from qwen3.8-27b-nvfp4, unverified here
 │   ├── notes.md        lineage, compressed-tensors quant encoding (differs from qwen3.8-27b-nvfp4's ModelOpt), open questions
 │   └── serve           thin wrapper -> common/serve.sh with this dir
@@ -79,7 +79,7 @@ Weights and the vLLM compile cache live outside the repo, by default
 
 | slug | served as | port | endpoint | context | license | status |
 |---|---|---|---|---|---|---|
-| `qwen3.8-27b-uc-nvfp4` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 262144 | Apache 2.0, uncensored | smoke-tested, current `gb10-reasoning` boot-default (systemd) |
+| `qwen3.8-27b-uc-nvfp4` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 262144 | Apache 2.0, uncensored | smoke-tested, current `gb10-reasoning` boot-default (systemd); serves harness-hub super-adapter LoRA as `gb10-reasoning`, plain base as `gb10-reasoning-base` |
 | `qwen3.8-27b-nvfp4` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 262144 | Apache 2.0, stock | bench-swept, on-demand alternate |
 | `qwen3.8-27b-fp8` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 131072 | Apache 2.0, uncensored | benchmark-tuned, on-demand alternate |
 | `gpt-oss-120b` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 65536 | Apache 2.0, stock safety | benchmark-tuned, on-demand alternate |

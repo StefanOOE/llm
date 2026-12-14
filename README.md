@@ -32,7 +32,12 @@ models/
 │   ├── notes.md        full bench sweep vs. FP8, GDN/Triton workaround, kernel selection
 │   ├── serve           thin wrapper -> common/serve.sh with this dir
 │   └── bench/results/  gap_close_nvfp4 sweep
-├── qwen3.8-27b-uc-nvfp4/  orcarouter uncensored NVFP4 + harness LoRA (boot-default)
+├── qwen4-35b-a3b-basalt/  Qwen4-35B-A3B NVFP4 on the Basalt engine (RUNTIME=basalt, boot-default)
+│   ├── model.env       RUNTIME=basalt + the values lib.sh writes into basalt_config.json
+│   ├── notes.md        why Basalt, image build, monitor patch, reasoning-variant comparison
+│   ├── serve           thin wrapper -> common/serve.sh with this dir
+│   └── docker/         Dockerfile.nomonitor (keep no requests in Basalt's in-memory monitor)
+├── qwen3.8-27b-uc-nvfp4/  orcarouter uncensored NVFP4 + harness LoRA (on-demand)
 │   ├── model.env       inherited starting-point knobs from qwen3.8-27b-nvfp4, unverified here
 │   ├── notes.md        lineage, compressed-tensors quant encoding (differs from qwen3.8-27b-nvfp4's ModelOpt), open questions
 │   └── serve           thin wrapper -> common/serve.sh with this dir
@@ -79,7 +84,8 @@ Weights and the vLLM compile cache live outside the repo, by default
 
 | slug | served as | port | endpoint | context | license | status |
 |---|---|---|---|---|---|---|
-| `qwen3.8-27b-uc-nvfp4` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 262144 | Apache 2.0, uncensored | smoke-tested, current `gb10-reasoning` boot-default (systemd); serves harness-hub super-adapter LoRA as `gb10-reasoning`, plain base as `gb10-reasoning-base` |
+| `qwen4-35b-a3b-basalt` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 262144 | Apache 2.0, stock | Basalt engine, current `gb10-reasoning` boot-default (systemd); ~115-131 tok/s, see its notes |
+| `qwen3.8-27b-uc-nvfp4` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 131072 | Apache 2.0, uncensored | smoke-tested, on-demand alternate (boot-default until 2026-12-14); serves harness-hub super-adapter LoRA as `gb10-reasoning`, plain base as `gb10-reasoning-base` |
 | `qwen3.8-27b-nvfp4` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 262144 | Apache 2.0, stock | bench-swept, on-demand alternate |
 | `qwen3.8-27b-fp8` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 131072 | Apache 2.0, uncensored | benchmark-tuned, on-demand alternate |
 | `gpt-oss-120b` | `gb10-reasoning` | 8000 | `/v1/chat/completions` | 65536 | Apache 2.0, stock safety | benchmark-tuned, on-demand alternate |
@@ -91,7 +97,7 @@ All vLLM models share the 128 GB unified pool — see **Running multiple
 models** below. They run under the `llm-vllm@` systemd template (`llmctl` or
 `systemctl start|stop`); each `gb10-*` identity's members are mutually
 exclusive (never co-resident, same port) except where noted. Currently
-boot-enabled (autostart): `qwen3.8-27b-uc-nvfp4` + `bge-m3` + `gemma4-26b-heretic-nvfp4` (`gb10-writing`) + `comfyui`
+boot-enabled (autostart): `qwen4-35b-a3b-basalt` + `bge-m3` + `gemma4-26b-heretic-nvfp4` (`gb10-writing`) + `comfyui`
 (`gb10-rendering`, separate `comfyui.service` unit — see `comfyui/
 install-service.sh`). `gb10-rendering` is a different engine entirely (not
 vLLM, no shared pool budget carve-out) and is explicitly allowed to run **in
@@ -168,7 +174,7 @@ The lower-level path (`llmctl` is the everyday one). Use `./serve` directly for
 while the model's systemd instance is active.
 
 ```bash
-cd models/<slug>        # qwen3.8-27b-fp8 | bge-m3 | gpt-oss-120b | qwen3.8-27b-uc-nvfp4 | gemma4-26b-heretic-nvfp4
+cd models/<slug>        # qwen3.8-27b-fp8 | bge-m3 | gpt-oss-120b | qwen3.8-27b-uc-nvfp4 | qwen4-35b-a3b-basalt | gemma4-26b-heretic-nvfp4
 
 ./serve                 # start: detached, wait for /health, print the API URL
 ./serve status          # systemd state + container health + API URLs + model list
@@ -318,7 +324,7 @@ for all of them. Enabled ones autostart on reboot:
 
 | enabled (autostart) | systemd instance, no autostart |
 |---|---|
-| `qwen3.8-27b-uc-nvfp4`, `bge-m3`, `gemma4-26b-heretic-nvfp4` (+ `comfyui.service`) | `qwen3.8-27b-nvfp4`, `qwen3.8-27b-fp8`, `gpt-oss-120b` |
+| `qwen4-35b-a3b-basalt`, `bge-m3`, `gemma4-26b-heretic-nvfp4` (+ `comfyui.service`) | `qwen3.8-27b-uc-nvfp4`, `qwen3.8-27b-nvfp4`, `qwen3.8-27b-fp8`, `gpt-oss-120b` |
 
 The on-demand ones come up only when you start them and stay down after a
 reboot. To flip that: `sudo systemctl enable llm-vllm@<slug>` (autostart) /

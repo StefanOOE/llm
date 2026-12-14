@@ -101,9 +101,74 @@ lan_ip() {
   echo "${ip:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
 }
 
+# -- RUNTIME=basalt: Basalt engine (github.com/jesdga95/basalt) ------------ #
+#  Same container name (vllm-<slug>), port, health semantics and systemd
+#  template as the vLLM models, so wait_turn, llmctl and the unit's
+#  ExecStartPost work unchanged. Basalt reads its settings from
+#  /data/basalt_config.json (v2), written here from model.env:
+#    BASALT_MODEL_FILE  pack file name under BASALT_MODELS_DIR (mounted ro)
+#    BASALT_KV / MAX_MODEL_LEN / BASALT_MAX_RUNNING / BASALT_VISION /
+#    BASALT_PLE_IO / BASALT_VRAM_RESERVE_MIB / BASALT_RAM_RESERVE_MIB
+#    BASALT_EXTRA_MODEL_JSON  extra keys for the model entry, as JSON members
+#                             without braces, e.g. '"reasoning-effort": "high"'
+#  health-loading 503: /health is 200 only once the weights are loaded, so
+#  the plain HTTP check below means "serving", as with vLLM.
+assemble_basalt_args() {
+  local data="${BASALT_DATA_ROOT}/${SLUG}"
+  mkdir -p "$data"
+  cat > "${data}/basalt_config.json" <<JSON
+{
+  "version": 2,
+  "models": [{
+    "model": "/models/${BASALT_MODEL_FILE}",
+    "alias": "${SERVED_NAME}",
+    "gpu": "0",
+    "max-context": ${MAX_MODEL_LEN},
+    "kv": "${BASALT_KV:-int8}",
+    "max-running": ${BASALT_MAX_RUNNING:-1},
+    "vision": "${BASALT_VISION:-dynamic}"${BASALT_EXTRA_MODEL_JSON:+,
+    ${BASALT_EXTRA_MODEL_JSON}}
+  }],
+  "engine": {
+    "ple-io": "${BASALT_PLE_IO:-direct}",
+    "vram-reserve-mib": ${BASALT_VRAM_RESERVE_MIB:-2048},
+    "ram-reserve-mib": ${BASALT_RAM_RESERVE_MIB:-4096}
+  },
+  "server": { "port": ${PORT}, "health-loading": "503" }
+}
+JSON
+  local docker_env=()
+  # shellcheck disable=SC2086
+  for _kv in ${DOCKER_ENV:-}; do docker_env+=( -e "$_kv" ); done
+  # the runtime image has python3 but no curl
+  HEALTH_ARGS=(
+    --health-cmd "python3 -c 'import urllib.request,sys; urllib.request.urlopen(\"http://localhost:${PORT}/health\", timeout=4)' || exit 1"
+    --health-interval=30s --health-timeout=5s --health-retries=3
+    --health-start-period=600s
+  )
+  RUN_COMMON=(
+    --name "$CONTAINER"
+    --gpus all --ipc=host
+    --ulimit memlock=-1
+    -p "${PORT}:${PORT}"
+    -e LANG=C.UTF-8 -e LC_ALL=C.UTF-8
+    "${docker_env[@]}"
+    -v "${BASALT_MODELS_DIR}:/models:ro"
+    -v "${data}:/data"
+    "${HEALTH_ARGS[@]}"
+    "$BASALT_IMAGE"
+  )
+  VLLM_ARGS=()                      # the image's entrypoint serves /data/basalt_config.json
+  VISION_DESC="${BASALT_VISION:-dynamic}"
+}
+
 # -- assemble the two arg arrays into globals RUN_COMMON / VLLM_ARGS ------ #
 assemble_args() {
   RUNNER="${RUNNER:-generate}"
+  if [ "${RUNTIME:-vllm}" = basalt ]; then
+    assemble_basalt_args
+    return
+  fi
 
   # container-level flags — identical for every runner
   HEALTH_ARGS=(
@@ -201,6 +266,24 @@ assemble_args() {
 
 banner() {
   local gb; gb=$(python3 -c "print(round(${GPU_MEM_UTIL}*${BOX_UNIFIED_MEM_GB}))" 2>/dev/null || echo "?")
+  if [ "${RUNTIME:-vllm}" = basalt ]; then
+    cat <<EOF
+==========================================================
+ ${SLUG}   [${1}]   runtime: basalt
+==========================================================
+  model        : ${MODEL}  (pack ${BASALT_MODEL_FILE})
+  image        : ${BASALT_IMAGE}
+  context      : ${MAX_MODEL_LEN} tokens, kv ${BASALT_KV:-int8}
+  max running  : ${BASALT_MAX_RUNNING:-1}
+  budget       : ${GPU_MEM_UTIL}   (~${gb} GB of ${BOX_UNIFIED_MEM_GB} GB unified, llmctl only)
+  vision       : ${VISION_DESC}
+  config       : ${BASALT_DATA_ROOT}/${SLUG}/basalt_config.json
+  container    : ${CONTAINER}
+  endpoint     : http://${HOST}:${PORT}/v1   (served as '${SERVED_NAME}')
+==========================================================
+EOF
+    return
+  fi
   if [ "${RUNNER:-generate}" = "pooling" ]; then
     cat <<EOF
 ==========================================================
@@ -324,6 +407,14 @@ wait_turn() {
 }
 
 preflight() {
+  if [ "${RUNTIME:-vllm}" = basalt ]; then
+    # built locally (see models/<slug>/notes.md), never pulled
+    d image inspect "$BASALT_IMAGE" >/dev/null 2>&1 \
+      || { echo "error: image ${BASALT_IMAGE} not built (see models/${SLUG}/notes.md)" >&2; exit 1; }
+    [ -f "${BASALT_MODELS_DIR}/${BASALT_MODEL_FILE}" ] \
+      || { echo "error: pack ${BASALT_MODELS_DIR}/${BASALT_MODEL_FILE} missing" >&2; exit 1; }
+    return 0
+  fi
   if ! d image inspect "$VLLM_IMAGE" >/dev/null 2>&1; then
     echo "pulling $VLLM_IMAGE (~15 GB, one-time) ..."
     d pull "$VLLM_IMAGE"

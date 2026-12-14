@@ -28,6 +28,7 @@ Flags: `--dry-run` (print plan), `--only a,b` (restrict configs),
 | `report.py` | `<results>/summary.csv` → `report.md` + PNG plots + `report.html` |
 | `ab_lmonly.py` | vision-tower A/B for one model |
 | `_env.py` | shared: parse `box.env` + `model.env`, resolve HF snapshots |
+| `compare_reasoning.py` | runtime-agnostic comparison against a live endpoint (vLLM, Basalt): decode/prefill/parallel speed + auto-checked tool-call, math, JSON and German tasks; results in `models/qwen4-35b-a3b-basalt/notes.md` |
 
 Results land in `models/<slug>/bench/results/<suite>_<ts>/` — raw per-run JSON,
 `server_<config>.log`, incremental `summary.csv` / `summary.json`.

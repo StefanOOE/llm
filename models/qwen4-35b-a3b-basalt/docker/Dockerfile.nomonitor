@@ -1,0 +1,12 @@
+# Basalt keeps the last 100 requests (prompt, reasoning, answer) in memory and
+# serves them at /api/monitor -- without an API key to anyone who reaches the
+# port. This box keeps no prompts, so the record count goes to 0: requests
+# are still traced while they run (the code needs the record) but nothing is
+# kept afterwards.
+#   docker build -f Dockerfile.nomonitor --build-arg BASE=basalt:0.7.3-qwen4 -t basalt-gb10:0.7.3 .
+ARG BASE=basalt:0.7.3-qwen4
+FROM ${BASE}
+RUN set -e; f=/opt/basalt/serve/monitor.py; \
+    grep -qx 'RECORDS = 100                  # requests kept in memory, per model' "$f"; \
+    sed -i 's/^RECORDS = 100 .*/RECORDS = 0                    # this box: keep no requests (no prompt retention)/' "$f"; \
+    grep -q '^RECORDS = 0 ' "$f"

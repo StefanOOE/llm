@@ -102,3 +102,29 @@ Reading it:
   That fits the kernel-path note in qwen3.8-27b-uc-nvfp4/model.env.
 - Not measured here: long agent sessions under Hermes, and refusal
   behaviour (Qwen4 is the stock model, not abliterated).
+
+## 1M context test (2026-12-14)
+
+One-off with `MAX_MODEL_LEN=1048576`, 4 slots, int8 KV. A synthetic filler
+text with a 6-digit code in the middle; the question asks for the code.
+One request at a time, no prefix-cache hits.
+
+| prompt tokens | time to first token | prefill tok/s | code found | MemAvailable after |
+|---|---|---|---|---|
+| 125k | 18 s | 6,850 | yes | 25.1 GiB |
+| 250k | 40 s | 6,260 | yes | 22.1 GiB |
+| 500k | 104 s | 4,830 | yes | 15.6 GiB |
+| 985k | 275 s | 3,590 | yes | 5.0 GiB |
+
+- 1M works: the needle was found at every length. Prefill slows from
+  ~6.9k to ~3.6k tok/s, so a full 1M prompt takes ~4.5 minutes.
+- The problem is memory. The elastic KV pool's ceiling is the smaller of
+  slots x context and the free memory: 4 x 256k = 11.9 GiB, but 4 x 1M =
+  41 GiB (all the free memory). Each slot keeps its last conversation, so
+  the four test conversations held ~21 GiB and MemAvailable stayed at
+  5 GiB until a restart. That would starve gemma4 / ComfyUI.
+- `vram-reserve-mib` is no cap: it is a free-memory floor, so Basalt would
+  refuse requests whenever ComfyUI is loaded. No other config key caps the
+  pool.
+- Decision (user): back to 262144 x 4 slots. Same ~12 GiB bound with
+  1M x 1 slot or 512k x 2 slots if longer context is ever needed.
